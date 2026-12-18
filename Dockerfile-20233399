@@ -1,0 +1,40 @@
+# syntax=docker/dockerfile:1
+# Hardened multi-stage build for todo-gemini-agent-final (student 20233399)
+# Stage 1: build React client (node toolchain only here)
+FROM node:22-slim AS client-build
+WORKDIR /usr/local/app
+COPY client/package.json client/package-lock.json ./
+COPY .npmrc .
+RUN npm ci
+COPY client/ ./
+RUN npx tsc -b && npx vite build
+
+# Stage 2: build Python deps into a venv (compilers/build tools only here)
+FROM python:3.14-slim AS py-builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY backend/requirements.txt ./
+RUN pip install --upgrade pip && pip install -r requirements.txt
+
+# Stage 3: minimal runtime (slim, no compilers, non-root UID 10001)
+FROM python:3.14-slim AS final
+LABEL org.opencontainers.image.source="https://github.com/patu199/todo-final-20233399" \
+      org.opencontainers.image.title="todo-gemini-agent-final" \
+      student-id="20233399"
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    SQLITE_DB_LOCATION=/data/todo.db
+RUN groupadd -g 10001 app && useradd -u 10001 -g 10001 -M -s /usr/sbin/nologin app \
+    && mkdir -p /data /etc/todos && chown 10001:10001 /data /etc/todos
+WORKDIR /usr/local/app
+COPY --from=py-builder /opt/venv /opt/venv
+COPY --chown=10001:10001 backend/src ./src
+COPY --from=client-build --chown=10001:10001 /usr/local/app/dist ./src/static
+USER 10001:10001
+EXPOSE 3000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/api/greeting', timeout=3).status == 200 else 1)"
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "3000"]

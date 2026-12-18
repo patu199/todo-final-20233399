@@ -1,5 +1,30 @@
-node_modules
+# VCS / secrets
+.git
+.github
+.gitignore
+.env
+.env.*
+# deps / caches / local builds
+**/node_modules
 **/__pycache__
 **/.pytest_cache
+**/.ruff_cache
 backend/.venv
 backend/src/static
+client/dist
+# tests
+backend/spec
+backend/pytest.ini
+**/*.test.*
+**/tests
+# docs
+**/*.md
+**/*.pdf
+docs
+# not needed in image
+*.exe
+kind-*.yaml
+GKE-*.yaml
+compose*.y*ml
+Dockerfile*
+scripts
